@@ -25,7 +25,6 @@ jobs:
         id: latest
         env:
           GH_TOKEN: ${{ github.token }}
-          HAS_PUSH_TOKEN: ${{ (secrets.FORK_PUSH_TOKEN || secrets.COPILOT_REPAIR_TOKEN) != '' }}
         run: |
           set -euo pipefail
           TAG="$(gh api repos/Dispatcharr/Dispatcharr/releases/latest --jq '.tag_name')"
@@ -35,11 +34,6 @@ jobs:
             echo "pending=false" >> "$GITHUB_OUTPUT"
             echo "Upstream $TAG is already published." >> "$GITHUB_STEP_SUMMARY"
             exit 0
-          fi
-          if [[ "$HAS_PUSH_TOKEN" != true ]]; then
-            # GITHUB_TOKEN cannot push upstream's .github/workflows changes.
-            echo "::error::Add a FORK_PUSH_TOKEN (or COPILOT_REPAIR_TOKEN) secret (fine-grained PAT for this repo: Contents and Workflows read/write)."
-            exit 1
           fi
           echo "pending=true" >> "$GITHUB_OUTPUT"
           echo "Upstream $TAG is not published yet; rebuilding." >> "$GITHUB_STEP_SUMMARY"
@@ -64,13 +58,28 @@ jobs:
       - name: Test release preparation
         run: python -m unittest discover -s monitor/scripts/tests -p test_upstream_release_sync.py -v
 
+      - name: Select push token
+        id: auth
+        env:
+          PAT: ${{ secrets.FORK_PUSH_TOKEN || secrets.COPILOT_REPAIR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$PAT" ]] && curl -fsS -o /dev/null \
+            -H "Authorization: Bearer $PAT" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY"; then
+            echo "use_pat=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::FORK_PUSH_TOKEN / COPILOT_REPAIR_TOKEN is missing or expired; falling back to GITHUB_TOKEN (pushing upstream .github/workflows changes requires a valid PAT with Contents and Workflows read/write)."
+            echo "use_pat=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout patched application
         uses: actions/checkout@v7
         with:
           ref: docker
           fetch-depth: 0
           path: source
-          token: ${{ secrets.FORK_PUSH_TOKEN || secrets.COPILOT_REPAIR_TOKEN }}
+          token: ${{ steps.auth.outputs.use_pat == 'true' && (secrets.FORK_PUSH_TOKEN || secrets.COPILOT_REPAIR_TOKEN) || github.token }}
 
       - name: Check latest stable upstream release
         id: release
