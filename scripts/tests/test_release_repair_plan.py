@@ -52,7 +52,7 @@ class ReleaseRepairPlanTests(unittest.TestCase):
             "GITHUB_STEP_SUMMARY": str(self.summary),
             "GITHUB_REPOSITORY": "smefa/Dispatcharr",
             "COPILOT_TOKEN": "fixture-token",
-            "EVENT_NAME": "workflow_run",
+            "IS_AUTO": "true",
             "RUN_ID": "123",
             "MOCK_MARKER": str(self.marker),
         }
@@ -84,7 +84,7 @@ class ReleaseRepairPlanTests(unittest.TestCase):
         self.assertIn("already attempted", self.summary.read_text())
 
     def test_manual_retry_is_explicitly_allowed(self):
-        result = self.reserve(MOCK_ATTEMPT="true", EVENT_NAME="workflow_dispatch")
+        result = self.reserve(MOCK_ATTEMPT="true", IS_AUTO="false")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(self.marker.exists())
         self.assertIn("repair=true", self.output.read_text())
